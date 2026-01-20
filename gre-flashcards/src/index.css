@@ -1,0 +1,149 @@
+/* Light theme (default) */
+:root {
+  /* Colors */
+  --bg-primary: #f8f9fa;
+  --bg-secondary: #ffffff;
+  --text-primary: #1a1a2e;
+  --text-secondary: #4a4a6a;
+  --text-muted: #8a8aaa;
+
+  /* Card */
+  --card-bg: #ffffff;
+  --card-bg-back: #f0f4ff;
+  --card-border: #e0e4f0;
+
+  /* Tabs */
+  --tabs-bg: #e8ecf4;
+  --tab-hover: rgba(0, 0, 0, 0.05);
+  --tab-active-bg: #ffffff;
+  --tab-active-text: #1a1a2e;
+
+  /* Difficulty colors */
+  --easy-color: #22c55e;
+  --medium-color: #f59e0b;
+  --hard-color: #ef4444;
+
+  /* Status colors */
+  --success-color: #22c55e;
+  --success-bg: rgba(34, 197, 94, 0.1);
+  --error-color: #ef4444;
+  --error-bg: rgba(239, 68, 68, 0.1);
+  --warning-color: #f59e0b;
+  --warning-bg: rgba(245, 158, 11, 0.1);
+
+  /* Progress */
+  --progress-bg: #e0e4f0;
+  --progress-fill: #6366f1;
+
+  /* Buttons */
+  --btn-bg: #ffffff;
+  --btn-border: #e0e4f0;
+  --btn-hover: #f0f4ff;
+  --btn-hover-border: #c0c4d0;
+
+  /* Accent */
+  --accent-color: #6366f1;
+
+  /* Keyboard hints */
+  --kbd-bg: #f0f4ff;
+  --kbd-border: #d0d4e0;
+
+  /* Modal */
+  --modal-bg: #ffffff;
+
+  /* System font stack */
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen,
+    Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Dark theme */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-primary: #0f0f1a;
+    --bg-secondary: #1a1a2e;
+    --text-primary: #f0f0f5;
+    --text-secondary: #a0a0c0;
+    --text-muted: #606080;
+
+    /* Card */
+    --card-bg: #1a1a2e;
+    --card-bg-back: #252540;
+    --card-border: #2a2a4a;
+
+    /* Tabs */
+    --tabs-bg: #1a1a2e;
+    --tab-hover: rgba(255, 255, 255, 0.05);
+    --tab-active-bg: #2a2a4a;
+    --tab-active-text: #f0f0f5;
+
+    /* Progress */
+    --progress-bg: #2a2a4a;
+    --progress-fill: #818cf8;
+
+    /* Buttons */
+    --btn-bg: #1a1a2e;
+    --btn-border: #2a2a4a;
+    --btn-hover: #252540;
+    --btn-hover-border: #3a3a5a;
+
+    /* Accent */
+    --accent-color: #818cf8;
+
+    /* Status colors - keep same, adjust bg */
+    --success-bg: rgba(34, 197, 94, 0.15);
+    --error-bg: rgba(239, 68, 68, 0.15);
+    --warning-bg: rgba(245, 158, 11, 0.15);
+
+    /* Keyboard hints */
+    --kbd-bg: #2a2a4a;
+    --kbd-border: #3a3a5a;
+
+    /* Modal */
+    --modal-bg: #1a1a2e;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  line-height: 1.5;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+button {
+  font-family: inherit;
+}
+
+/* Focus styles for accessibility */
+button:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+/* Touch devices - remove hover effects */
+@media (hover: none) {
+  button:hover {
+    transform: none !important;
+  }
+}
+
+/* Safe area padding for notched devices */
+@supports (padding-bottom: env(safe-area-inset-bottom)) {
+  .main {
+    padding-bottom: calc(40px + env(safe-area-inset-bottom));
+  }
+}
