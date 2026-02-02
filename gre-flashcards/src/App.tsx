@@ -6,6 +6,7 @@ import {
   Progress,
   Controls,
   Settings,
+  CalendarReminder,
 } from './components';
 import './App.css';
 
@@ -82,6 +83,8 @@ function App() {
       </header>
 
       <main className="main">
+        <CalendarReminder />
+
         <DifficultyTabs current={currentDifficulty} onChange={changeDifficulty} />
 
         <Progress
