@@ -74,10 +74,9 @@ final class AppleSpeechEngine: TranscriptionEngine {
         // Build recognition request
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        if #available(iOS 13, *) {
-            // On-device recognition: better privacy, requires device support.
-            request.requiresOnDeviceRecognition = AppGroupStorage.requiresOnDeviceRecognition
-        }
+        // On-device recognition: better privacy; requires device support.
+        // requiresOnDeviceRecognition is available since iOS 13; our target is iOS 17.
+        request.requiresOnDeviceRecognition = AppGroupStorage.requiresOnDeviceRecognition
         recognitionRequest = request
 
         // Start recognition task.

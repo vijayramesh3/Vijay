@@ -14,6 +14,7 @@ import SwiftUI
 ///   iOS Settings → General → Keyboard → Keyboards → AI Voice Keyboard → Allow Full Access
 ///
 ///   Without Full Access, AVAudioSession will throw an error and network calls will fail silently.
+@MainActor
 class KeyboardViewController: UIInputViewController {
 
     // One shared context for the lifetime of this keyboard session.

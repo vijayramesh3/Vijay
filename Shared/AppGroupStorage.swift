@@ -8,7 +8,7 @@ import Foundation
 final class AppGroupStorage {
 
     // ─── CHANGE THIS to match your provisioning profile ────────────────────────
-    static let groupID = "group.com.yourname.voicekeyboard"
+    static let groupID = "group.com.voicekeyboard.app"
     // ───────────────────────────────────────────────────────────────────────────
 
     static var defaults: UserDefaults {
