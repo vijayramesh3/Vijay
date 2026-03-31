@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Must match the main app's group ID exactly.                        -->
+    <key>com.apple.security.application-groups</key>
+    <array>
+        <string>group.com.yourname.voicekeyboard</string>
+    </array>
+
+    <!-- Required for keyboard extensions that request microphone access.   -->
+    <!-- This is automatically implied by RequestsOpenAccess=YES in         -->
+    <!-- Info.plist, but listing it explicitly is good practice.            -->
+    <key>com.apple.developer.networking.wifi-info</key>
+    <false/>
+</dict>
+</plist>
