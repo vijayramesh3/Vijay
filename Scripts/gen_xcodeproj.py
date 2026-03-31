@@ -1,680 +1,294 @@
 #!/usr/bin/env python3
-"""
-Generate VoiceKeyboard.xcodeproj/project.pbxproj for the AI Voice Keyboard project.
-Produces a valid Xcode 15 project targeting iOS 17, with:
-  - VoiceKeyboard (iOS App target)
-  - KeyboardExtension (App Extension target, embedded in the app)
-  - Shared source files added to both targets
-  - Automatic code signing (user selects team in Xcode)
-"""
-
-import hashlib, os, sys, re
+"""Generates VoiceKeyboard.xcodeproj/project.pbxproj — run from repo root."""
+import hashlib, os
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).parent.parent.resolve()
 
-# ── Config ─────────────────────────────────────────────────────────────────────
-BUNDLE_ID_APP  = "com.voicekeyboard.app"
-BUNDLE_ID_KB   = "com.voicekeyboard.app.keyboard"
-APP_GROUP_ID   = "group.com.voicekeyboard.app"
-PRODUCT_NAME   = "VoiceKeyboard"
-KB_NAME        = "KeyboardExtension"
-DEPLOY_TARGET  = "17.0"
-SWIFT_VERSION  = "5.0"
-XCODE_COMPAT   = "Xcode 14.0"
-LAST_UPGRADE   = "1500"
-
-# ── UUID helpers ───────────────────────────────────────────────────────────────
-def U(seed: str) -> str:
-    """Deterministic 24-char uppercase hex UUID from seed."""
-    return hashlib.sha256(seed.encode()).hexdigest()[:24].upper()
-
-# ── All source file paths (relative to repo root) ──────────────────────────────
-APP_SOURCES = [
-    "VoiceKeyboard/App/VoiceKeyboardApp.swift",
-    "VoiceKeyboard/Views/MainTabView.swift",
-    "VoiceKeyboard/Views/HomeView.swift",
-    "VoiceKeyboard/Views/OnboardingView.swift",
-    "VoiceKeyboard/Views/TestTranscriptionView.swift",
-    "VoiceKeyboard/Views/SettingsView.swift",
-    "VoiceKeyboard/Views/KeyboardSetupInstructionsView.swift",
-]
-
-SHARED_SOURCES = [
-    "Shared/AppGroupStorage.swift",
-    "Shared/TranscriptionEngine.swift",
-    "Shared/AppleSpeechEngine.swift",
-    "Shared/WhisperAPIEngine.swift",
-    "Shared/TextCleanupEngines.swift",
-    "Shared/TranscriptionManager.swift",
-]
-
-KB_SOURCES = [
-    "KeyboardExtension/KeyboardViewController.swift",
-    "KeyboardExtension/KeyboardView.swift",
-    "KeyboardExtension/VoiceInputOverlay.swift",
-]
-
-# ── UUIDs ──────────────────────────────────────────────────────────────────────
-PROJ          = U("project.root")
-MAIN_GRP      = U("group.main")
-PRODUCTS_GRP  = U("group.products")
-PROJ_CFG_LIST = U("proj.cfgList")
-PROJ_DBG      = U("proj.debug")
-PROJ_REL      = U("proj.release")
-
-APP_TGT       = U("app.target")
-APP_CFG_LIST  = U("app.cfgList")
-APP_DBG       = U("app.debug")
-APP_REL       = U("app.release")
-APP_SOURCES_P = U("app.sourcesPhase")
-APP_RES_P     = U("app.resourcesPhase")
-APP_FWK_P     = U("app.frameworksPhase")
-APP_COPY_P    = U("app.copyPhase")
-APP_PRODUCT   = U("app.productRef")
-
-KB_TGT        = U("kb.target")
-KB_CFG_LIST   = U("kb.cfgList")
-KB_DBG        = U("kb.debug")
-KB_REL        = U("kb.release")
-KB_SOURCES_P  = U("kb.sourcesPhase")
-KB_RES_P      = U("kb.resourcesPhase")
-KB_FWK_P      = U("kb.frameworksPhase")
-KB_PRODUCT    = U("kb.productRef")
-
-DEP_ITEM      = U("dep.item")
-PROXY_ITEM    = U("dep.proxy")
-EMBED_BFILE   = U("bfile.embed.keyboard")
-
-GRP_APP       = U("grp.voicekeyboard")
-GRP_APP_APP   = U("grp.voicekeyboard.app")
-GRP_APP_VIEWS = U("grp.voicekeyboard.views")
-GRP_APP_RES   = U("grp.voicekeyboard.resources")
-GRP_KB        = U("grp.keyboard")
-GRP_SHARED    = U("grp.shared")
-GRP_ENTITLE   = U("grp.entitlements")
-
-FREF_KB_PLIST    = U("fref.KeyboardExtension/Info.plist")
-FREF_APP_ENTITLE = U("fref.Entitlements/VoiceKeyboard.entitlements")
-FREF_KB_ENTITLE  = U("fref.Entitlements/KeyboardExtension.entitlements")
-
-# Per-file references and build files
-def fref(path): return U(f"fref.{path}")
-def bfile_app(path): return U(f"bfile.app.{path}")
-def bfile_kb(path): return U(f"bfile.kb.{path}")
-
-# ── pbxproj string builder ─────────────────────────────────────────────────────
+def U(seed): return hashlib.sha256(seed.encode()).hexdigest()[:24].upper()
 def q(s):
-    """Quote a string for pbxproj if it contains special characters."""
-    if re.match(r'^[A-Za-z0-9_.$/\-]+$', str(s)):
-        return str(s)
-    return f'"{s}"'
+    import re
+    return str(s) if re.match(r'^[A-Za-z0-9_./$()-]+$', str(s)) else f'"{s}"'
 
-lines = []
+# ── UUIDs ──────────────────────────────────────────────────────────────────
+PROJ=U("proj"); MAIN_GRP=U("mainGroup"); PRODUCTS_GRP=U("productsGroup")
+GRP_APP=U("grp.App"); GRP_APP_APP=U("grp.App.App"); GRP_APP_VIEWS=U("grp.App.Views")
+GRP_KB=U("grp.KB"); GRP_SHARED=U("grp.Shared"); GRP_ENTITLE=U("grp.Entitle")
+PROJ_CFGLIST=U("proj.cfglist"); PROJ_CFG_DBG=U("proj.dbg"); PROJ_CFG_REL=U("proj.rel")
+APP_TGT=U("app.tgt"); APP_CFGLIST=U("app.cfglist"); APP_CFG_DBG=U("app.dbg"); APP_CFG_REL=U("app.rel")
+APP_SRC=U("app.src"); APP_RES=U("app.res"); APP_FWK=U("app.fwk"); APP_COPY=U("app.copy")
+APP_PROD=U("app.prod")
+KB_TGT=U("kb.tgt"); KB_CFGLIST=U("kb.cfglist"); KB_CFG_DBG=U("kb.dbg"); KB_CFG_REL=U("kb.rel")
+KB_SRC=U("kb.src"); KB_RES=U("kb.res"); KB_FWK=U("kb.fwk"); KB_PROD=U("kb.prod")
+DEP_ITEM=U("dep.item"); PROXY_ITEM=U("dep.proxy"); KB_EMBED_BF=U("kb.embed.bf")
+KB_INFO_BF=U("kb.info.bf")
 
-def w(*args):
-    lines.append(" ".join(str(a) for a in args))
+# ── Files ──────────────────────────────────────────────────────────────────
+SW="sourcecode.swift"; PL="text.plist.xml"; EN="text.plist.entitlements"
+APP_FILES=[
+    ("VoiceKeyboard/App/VoiceKeyboardApp.swift",SW),
+    ("VoiceKeyboard/Views/MainTabView.swift",SW),
+    ("VoiceKeyboard/Views/HomeView.swift",SW),
+    ("VoiceKeyboard/Views/OnboardingView.swift",SW),
+    ("VoiceKeyboard/Views/TestTranscriptionView.swift",SW),
+    ("VoiceKeyboard/Views/SettingsView.swift",SW),
+    ("VoiceKeyboard/Views/KeyboardSetupInstructionsView.swift",SW),
+]
+SH_FILES=[
+    ("Shared/AppGroupStorage.swift",SW),
+    ("Shared/TranscriptionEngine.swift",SW),
+    ("Shared/AppleSpeechEngine.swift",SW),
+    ("Shared/WhisperAPIEngine.swift",SW),
+    ("Shared/TextCleanupEngines.swift",SW),
+    ("Shared/TranscriptionManager.swift",SW),
+]
+KB_FILES=[
+    ("KeyboardExtension/KeyboardViewController.swift",SW),
+    ("KeyboardExtension/KeyboardView.swift",SW),
+    ("KeyboardExtension/VoiceInputOverlay.swift",SW),
+]
+EXTRA=[
+    ("KeyboardExtension/Info.plist",PL),
+    ("Entitlements/VoiceKeyboard.entitlements",EN),
+    ("Entitlements/KeyboardExtension.entitlements",EN),
+]
+ALL=APP_FILES+SH_FILES+KB_FILES+EXTRA
+def FR(p): return U(f"fr.{p}")
+def BF_A(p): return U(f"bfa.{p}")
+def BF_K(p): return U(f"bfk.{p}")
 
-def section(name):
-    w(f"\n/* Begin {name} section */")
+# ── Settings ───────────────────────────────────────────────────────────────
+APP_ID="com.voicekeyboard.app"; KB_ID="com.voicekeyboard.app.keyboard"
+BASE={
+    "ALWAYS_SEARCH_USER_PATHS":"NO","CLANG_ENABLE_MODULES":"YES",
+    "CLANG_ENABLE_OBJC_ARC":"YES","CLANG_ENABLE_OBJC_WEAK":"YES",
+    "CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING":"YES","CLANG_WARN_BOOL_CONVERSION":"YES",
+    "CLANG_WARN_COMMA":"YES","CLANG_WARN_CONSTANT_CONVERSION":"YES",
+    "CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS":"YES",
+    "CLANG_WARN_DIRECT_OBJC_ISA_USAGE":"YES_ERROR",
+    "CLANG_WARN_EMPTY_BODY":"YES","CLANG_WARN_ENUM_CONVERSION":"YES",
+    "CLANG_WARN_INFINITE_RECURSION":"YES","CLANG_WARN_INT_CONVERSION":"YES",
+    "CLANG_WARN_NON_LITERAL_NULL_CONVERSION":"YES",
+    "CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF":"YES","CLANG_WARN_OBJC_LITERAL_CONVERSION":"YES",
+    "CLANG_WARN_OBJC_ROOT_CLASS":"YES_ERROR","CLANG_WARN_RANGE_LOOP_ANALYSIS":"YES",
+    "CLANG_WARN_STRICT_PROTOTYPES":"YES","CLANG_WARN_SUSPICIOUS_MOVE":"YES",
+    "CLANG_WARN_UNREACHABLE_CODE":"YES","CLANG_WARN__DUPLICATE_METHOD_MATCH":"YES",
+    "ENABLE_STRICT_OBJC_MSGSEND":"YES","GCC_C_LANGUAGE_STANDARD":"gnu17",
+    "GCC_NO_COMMON_BLOCKS":"YES","GCC_WARN_64_TO_32_BIT_CONVERSION":"YES",
+    "GCC_WARN_ABOUT_RETURN_TYPE":"YES_ERROR","GCC_WARN_UNDECLARED_SELECTOR":"YES",
+    "GCC_WARN_UNINITIALIZED_AUTOS":"YES_AGGRESSIVE","GCC_WARN_UNUSED_FUNCTION":"YES",
+    "GCC_WARN_UNUSED_VARIABLE":"YES","IPHONEOS_DEPLOYMENT_TARGET":"17.0",
+    "MTL_FAST_MATH":"YES","SDKROOT":"iphoneos",
+}
+BASE_DBG={**BASE,"COPY_PHASE_STRIP":"NO","DEBUG_INFORMATION_FORMAT":"dwarf",
+    "ENABLE_TESTABILITY":"YES","GCC_DYNAMIC_NO_PIC":"NO","GCC_OPTIMIZATION_LEVEL":"0",
+    "GCC_PREPROCESSOR_DEFINITIONS":["DEBUG=1","$(inherited)"],
+    "MTL_ENABLE_DEBUG_INFO":"INCLUDE_SOURCE","ONLY_ACTIVE_ARCH":"YES",
+    "SWIFT_ACTIVE_COMPILATION_CONDITIONS":"DEBUG","SWIFT_OPTIMIZATION_LEVEL":"\"-Onone\"",}
+BASE_REL={**BASE,"COPY_PHASE_STRIP":"NO","DEBUG_INFORMATION_FORMAT":"dwarf-with-dsym",
+    "ENABLE_NS_ASSERTIONS":"NO","SWIFT_COMPILATION_MODE":"wholemodule",
+    "SWIFT_OPTIMIZATION_LEVEL":"\"-O\"","VALIDATE_PRODUCT":"YES",}
 
-def end_section(name):
-    w(f"/* End {name} section */")
+COMMON={
+    "CODE_SIGN_STYLE":"Automatic","CURRENT_PROJECT_VERSION":"1",
+    "DEVELOPMENT_TEAM":"\"\"","MARKETING_VERSION":"1.0",
+    "PRODUCT_NAME":"\"$(TARGET_NAME)\"","SWIFT_VERSION":"5.0","TARGETED_DEVICE_FAMILY":"\"1\"",
+}
+APP_EXTRA={
+    "ASSETCATALOG_COMPILER_APPICON_NAME":"AppIcon",
+    "CODE_SIGN_ENTITLEMENTS":"Entitlements/VoiceKeyboard.entitlements",
+    "GENERATE_INFOPLIST_FILE":"YES",
+    "INFOPLIST_KEY_CFBundleDisplayName":"\"VoiceKey\"",
+    "INFOPLIST_KEY_NSMicrophoneUsageDescription":
+        "\"AI Voice Keyboard uses the microphone to capture your voice for dictation.\"",
+    "INFOPLIST_KEY_NSSpeechRecognitionUsageDescription":
+        "\"AI Voice Keyboard uses speech recognition to convert your voice to text.\"",
+    "INFOPLIST_KEY_UIApplicationSceneManifest_Generation":"YES",
+    "INFOPLIST_KEY_UILaunchScreen_Generation":"YES",
+    "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone":
+        "\"UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight\"",
+    "LD_RUNPATH_SEARCH_PATHS":["$(inherited)","@executable_path/Frameworks"],
+    "PRODUCT_BUNDLE_IDENTIFIER":APP_ID,"SWIFT_EMIT_LOC_STRINGS":"YES",
+}
+KB_EXTRA={
+    "CODE_SIGN_ENTITLEMENTS":"Entitlements/KeyboardExtension.entitlements",
+    "INFOPLIST_FILE":"KeyboardExtension/Info.plist",
+    "LD_RUNPATH_SEARCH_PATHS":["$(inherited)","@executable_path/Frameworks","@executable_path/../../Frameworks"],
+    "PRODUCT_BUNDLE_IDENTIFIER":KB_ID,"SKIP_INSTALL":"YES",
+}
 
-def file_type(path):
-    if path.endswith('.swift'):       return 'sourcecode.swift'
-    if path.endswith('.plist'):       return 'text.plist.xml'
-    if path.endswith('.entitlements'): return 'text.plist.entitlements'
-    return 'file'
+def merge(*ds): 
+    r={}
+    for d in ds: r.update(d)
+    return r
 
-def last_component(path):
-    return path.split('/')[-1]
+# ── Writer ─────────────────────────────────────────────────────────────────
+sections={}
+def add(sec,uid,comment,body): sections.setdefault(sec,[]).append((uid,comment,body))
 
-# ── Generate pbxproj ───────────────────────────────────────────────────────────
-w("// !$*UTF8*$!")
-w("{")
-w("    archiveVersion = 1;")
-w("    classes = {")
-w("    };")
-w("    objectVersion = 56;")
-w("    objects = {")
-w("")
+def cfg_body(settings, name):
+    lines=["\n\t\t\tisa = XCBuildConfiguration;","\t\t\tbuildSettings = {"]
+    for k,v in settings.items():
+        if isinstance(v,list):
+            items=", ".join(f'"{i}"' if " " in str(i) else str(i) for i in v)
+            lines.append(f"\t\t\t\t{k} = ({items}, );")
+        else:
+            lines.append(f"\t\t\t\t{k} = {v};")
+    lines+=["}\t\t\t;",f"\t\t\tname = {name};","\t\t"]
+    return "\n".join(lines)
 
-# ── PBXBuildFile ───────────────────────────────────────────────────────────────
-section("PBXBuildFile")
+def cfg_body(settings, name):
+    out = "\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n"
+    for k,v in settings.items():
+        if isinstance(v,list):
+            items = ", ".join(f'"{i}"' if (" " in str(i) or i=="$(inherited)") else str(i) for i in v)
+            out += f"\t\t\t\t{k} = ({items}, );\n"
+        else:
+            out += f"\t\t\t\t{k} = {v};\n"
+    out += f"\t\t\t}};\n\t\t\tname = {name};\n\t\t"
+    return out
 
-for p in APP_SOURCES + SHARED_SOURCES:
-    name = last_component(p)
-    w(f"\t\t{bfile_app(p)} /* {name} in Sources */ = {{isa = PBXBuildFile; fileRef = {fref(p)} /* {name} */; }};")
+# File refs
+for p,ft in ALL:
+    n=Path(p).name
+    add("PBXFileReference",FR(p),n,f" isa = PBXFileReference; lastKnownFileType = {ft}; path = {q(n)}; sourceTree = \"<group>\"; ")
+add("PBXFileReference",APP_PROD,"VoiceKeyboard.app",
+    " isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VoiceKeyboard.app; sourceTree = BUILT_PRODUCTS_DIR; ")
+add("PBXFileReference",KB_PROD,"KeyboardExtension.appex",
+    " isa = PBXFileReference; explicitFileType = \"wrapper.app-extension\"; includeInIndex = 0; path = KeyboardExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; ")
 
-for p in KB_SOURCES + SHARED_SOURCES:
-    name = last_component(p)
-    w(f"\t\t{bfile_kb(p)} /* {name} in Sources */ = {{isa = PBXBuildFile; fileRef = {fref(p)} /* {name} */; }};")
+# Build files - app sources
+for p,_ in APP_FILES+SH_FILES:
+    n=Path(p).name
+    add("PBXBuildFile",BF_A(p),f"{n} in Sources",f" isa = PBXBuildFile; fileRef = {FR(p)} /* {n} */; ")
+# Build files - kb sources
+for p,_ in KB_FILES+SH_FILES:
+    n=Path(p).name
+    add("PBXBuildFile",BF_K(p),f"{n} in Sources",f" isa = PBXBuildFile; fileRef = {FR(p)} /* {n} */; ")
+# KB Info.plist resource
+add("PBXBuildFile",KB_INFO_BF,"Info.plist in Resources",
+    f" isa = PBXBuildFile; fileRef = {FR('KeyboardExtension/Info.plist')} /* Info.plist */; ")
+# Embed extension
+add("PBXBuildFile",KB_EMBED_BF,"KeyboardExtension.appex in Embed Foundation Extensions",
+    f" isa = PBXBuildFile; fileRef = {KB_PROD} /* KeyboardExtension.appex */; settings = {{ATTRIBUTES = (RemoveHeadersOnCopy, ); }}; ")
 
-# KB info.plist as resource
-w(f"\t\t{U('bfile.kb.plist')} /* Info.plist in Resources */ = {{isa = PBXBuildFile; fileRef = {FREF_KB_PLIST} /* Info.plist */; }};")
+# Container proxy & dependency
+add("PBXContainerItemProxy",PROXY_ITEM,"PBXContainerItemProxy",
+    f" isa = PBXContainerItemProxy; containerPortal = {PROJ} /* Project object */; proxyType = 1; remoteGlobalIDString = {KB_TGT}; remoteInfo = KeyboardExtension; ")
+add("PBXTargetDependency",DEP_ITEM,"KeyboardExtension",
+    f" isa = PBXTargetDependency; target = {KB_TGT} /* KeyboardExtension */; targetProxy = {PROXY_ITEM} /* PBXContainerItemProxy */; ")
 
-# Embed extension in app
-w(f"\t\t{EMBED_BFILE} /* {KB_NAME}.appex in Embed Foundation Extensions */ = {{isa = PBXBuildFile; fileRef = {KB_PRODUCT} /* {KB_NAME}.appex */; settings = {{ATTRIBUTES = (RemoveHeadersOnCopy, ); }}; }};")
+# Copy phase
+add("PBXCopyFilesBuildPhase",APP_COPY,"Embed Foundation Extensions",
+    f" isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = \"\"; dstSubfolderSpec = 13; files = ({KB_EMBED_BF} /* KeyboardExtension.appex in Embed Foundation Extensions */, ); name = \"Embed Foundation Extensions\"; runOnlyForDeploymentPostprocessing = 0; ")
 
-end_section("PBXBuildFile")
+# Sources phases
+app_bfs=", ".join(f"{BF_A(p)} /* {Path(p).name} in Sources */" for p,_ in APP_FILES+SH_FILES)
+add("PBXSourcesBuildPhase",APP_SRC,"Sources",
+    f" isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ({app_bfs}, ); runOnlyForDeploymentPostprocessing = 0; ")
+kb_bfs=", ".join(f"{BF_K(p)} /* {Path(p).name} in Sources */" for p,_ in KB_FILES+SH_FILES)
+add("PBXSourcesBuildPhase",KB_SRC,"Sources",
+    f" isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ({kb_bfs}, ); runOnlyForDeploymentPostprocessing = 0; ")
 
-# ── PBXContainerItemProxy ──────────────────────────────────────────────────────
-section("PBXContainerItemProxy")
-w(f"""\t\t{PROXY_ITEM} /* PBXContainerItemProxy */ = {{
-\t\t\tisa = PBXContainerItemProxy;
-\t\t\tcontainerPortal = {PROJ} /* Project object */;
-\t\t\tproxyType = 1;
-\t\t\tremoteGlobalIDString = {KB_TGT};
-\t\t\tremoteInfo = {KB_NAME};
-\t\t}};""")
-end_section("PBXContainerItemProxy")
+# Resources phases
+add("PBXResourcesBuildPhase",APP_RES,"Resources",
+    " isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; ")
+add("PBXResourcesBuildPhase",KB_RES,"Resources",
+    f" isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ({KB_INFO_BF} /* Info.plist in Resources */, ); runOnlyForDeploymentPostprocessing = 0; ")
 
-# ── PBXCopyFilesBuildPhase ─────────────────────────────────────────────────────
-section("PBXCopyFilesBuildPhase")
-w(f"""\t\t{APP_COPY_P} /* Embed Foundation Extensions */ = {{
-\t\t\tisa = PBXCopyFilesBuildPhase;
-\t\t\tbuildActionMask = 2147483647;
-\t\t\tdstPath = "";
-\t\t\tdstSubfolderSpec = 13;
-\t\t\tfiles = (
-\t\t\t\t{EMBED_BFILE} /* {KB_NAME}.appex in Embed Foundation Extensions */,
-\t\t\t);
-\t\t\tname = "Embed Foundation Extensions";
-\t\t\trunOnlyForDeploymentPostprocessing = 0;
-\t\t}};""")
-end_section("PBXCopyFilesBuildPhase")
+# Frameworks phases (empty — system frameworks auto-link)
+add("PBXFrameworksBuildPhase",APP_FWK,"Frameworks",
+    " isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; ")
+add("PBXFrameworksBuildPhase",KB_FWK,"Frameworks",
+    " isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; ")
 
-# ── PBXFileReference ───────────────────────────────────────────────────────────
-section("PBXFileReference")
+# Groups
+def gc(paths_and_types): return ", ".join(f"{FR(p)} /* {Path(p).name} */" for p,_ in paths_and_types)
+add("PBXGroup",GRP_APP_APP,"App",f" isa = PBXGroup; children = ({gc(APP_FILES[:1])}, ); path = App; sourceTree = \"<group>\"; ")
+add("PBXGroup",GRP_APP_VIEWS,"Views",f" isa = PBXGroup; children = ({gc(APP_FILES[1:])}, ); path = Views; sourceTree = \"<group>\"; ")
+add("PBXGroup",GRP_APP,"VoiceKeyboard",f" isa = PBXGroup; children = ({GRP_APP_APP} /* App */, {GRP_APP_VIEWS} /* Views */, ); path = VoiceKeyboard; sourceTree = \"<group>\"; ")
+add("PBXGroup",GRP_KB,"KeyboardExtension",f" isa = PBXGroup; children = ({gc(KB_FILES+[('KeyboardExtension/Info.plist',PL)])}, ); path = KeyboardExtension; sourceTree = \"<group>\"; ")
+add("PBXGroup",GRP_SHARED,"Shared",f" isa = PBXGroup; children = ({gc(SH_FILES)}, ); path = Shared; sourceTree = \"<group>\"; ")
+add("PBXGroup",GRP_ENTITLE,"Entitlements",f" isa = PBXGroup; children = ({gc(EXTRA[1:])}, ); path = Entitlements; sourceTree = \"<group>\"; ")
+add("PBXGroup",PRODUCTS_GRP,"Products",f" isa = PBXGroup; children = ({APP_PROD} /* VoiceKeyboard.app */, {KB_PROD} /* KeyboardExtension.appex */, ); name = Products; sourceTree = \"<group>\"; ")
+add("PBXGroup",MAIN_GRP,"",f" isa = PBXGroup; children = ({GRP_APP} /* VoiceKeyboard */, {GRP_KB} /* KeyboardExtension */, {GRP_SHARED} /* Shared */, {GRP_ENTITLE} /* Entitlements */, {PRODUCTS_GRP} /* Products */, ); sourceTree = \"<group>\"; ")
 
-# Product refs
-w(f"\t\t{APP_PRODUCT} /* {PRODUCT_NAME}.app */ = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = {PRODUCT_NAME}.app; sourceTree = BUILT_PRODUCTS_DIR; }};")
-w(f"\t\t{KB_PRODUCT} /* {KB_NAME}.appex */ = {{isa = PBXFileReference; explicitFileType = \"wrapper.app-extension\"; includeInIndex = 0; path = {KB_NAME}.appex; sourceTree = BUILT_PRODUCTS_DIR; }};")
-
-# Source files
-for p in APP_SOURCES + SHARED_SOURCES + KB_SOURCES:
-    name = last_component(p)
-    ft   = file_type(p)
-    w(f"\t\t{fref(p)} /* {name} */ = {{isa = PBXFileReference; lastKnownFileType = {ft}; path = {q(name)}; sourceTree = \"<group>\"; }};")
-
-# KB Info.plist
-w(f"\t\t{FREF_KB_PLIST} /* Info.plist */ = {{isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = \"<group>\"; }};")
-
-# Entitlements
-w(f"\t\t{FREF_APP_ENTITLE} /* VoiceKeyboard.entitlements */ = {{isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = VoiceKeyboard.entitlements; sourceTree = \"<group>\"; }};")
-w(f"\t\t{FREF_KB_ENTITLE} /* KeyboardExtension.entitlements */ = {{isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = KeyboardExtension.entitlements; sourceTree = \"<group>\"; }};")
-
-end_section("PBXFileReference")
-
-# ── PBXFrameworksBuildPhase ────────────────────────────────────────────────────
-# Swift auto-links system frameworks; no explicit entries needed.
-section("PBXFrameworksBuildPhase")
-for uuid, name in [(APP_FWK_P, PRODUCT_NAME), (KB_FWK_P, KB_NAME)]:
-    w(f"""\t\t{uuid} /* Frameworks */ = {{
-\t\t\tisa = PBXFrameworksBuildPhase;
-\t\t\tbuildActionMask = 2147483647;
-\t\t\tfiles = (
-\t\t\t);
-\t\t\trunOnlyForDeploymentPostprocessing = 0;
-\t\t}};""")
-end_section("PBXFrameworksBuildPhase")
-
-# ── PBXGroup ───────────────────────────────────────────────────────────────────
-section("PBXGroup")
-
-# Root group
-w(f"""\t\t{MAIN_GRP} = {{
-\t\t\tisa = PBXGroup;
-\t\t\tchildren = (
-\t\t\t\t{GRP_APP} /* VoiceKeyboard */,
-\t\t\t\t{GRP_KB} /* KeyboardExtension */,
-\t\t\t\t{GRP_SHARED} /* Shared */,
-\t\t\t\t{GRP_ENTITLE} /* Entitlements */,
-\t\t\t\t{PRODUCTS_GRP} /* Products */,
-\t\t\t);
-\t\t\tsourceTree = "<group>";
-\t\t}};""")
-
-# Products group
-w(f"""\t\t{PRODUCTS_GRP} /* Products */ = {{
-\t\t\tisa = PBXGroup;
-\t\t\tchildren = (
-\t\t\t\t{APP_PRODUCT} /* {PRODUCT_NAME}.app */,
-\t\t\t\t{KB_PRODUCT} /* {KB_NAME}.appex */,
-\t\t\t);
-\t\t\tname = Products;
-\t\t\tsourceTree = "<group>";
-\t\t}};""")
-
-# VoiceKeyboard group
-app_app_children  = "\n".join(f"\t\t\t\t{fref(p)} /* {last_component(p)} */," for p in APP_SOURCES if '/App/' in p)
-app_view_children = "\n".join(f"\t\t\t\t{fref(p)} /* {last_component(p)} */," for p in APP_SOURCES if '/Views/' in p)
-
-w(f"""\t\t{GRP_APP} /* VoiceKeyboard */ = {{
-\t\t\tisa = PBXGroup;
-\t\t\tchildren = (
-\t\t\t\t{GRP_APP_APP} /* App */,
-\t\t\t\t{GRP_APP_VIEWS} /* Views */,
-\t\t\t);
+# Targets
+add("PBXNativeTarget",APP_TGT,"VoiceKeyboard",f"""
+\t\t\tisa = PBXNativeTarget;
+\t\t\tbuildConfigurationList = {APP_CFGLIST} /* Build configuration list for PBXNativeTarget "VoiceKeyboard" */;
+\t\t\tbuildPhases = ({APP_SRC} /* Sources */, {APP_RES} /* Resources */, {APP_FWK} /* Frameworks */, {APP_COPY} /* Embed Foundation Extensions */, );
+\t\t\tbuildRules = ();
+\t\t\tdependencies = ({DEP_ITEM} /* PBXTargetDependency */, );
 \t\t\tname = VoiceKeyboard;
-\t\t\tpath = VoiceKeyboard;
-\t\t\tsourceTree = "<group>";
-\t\t}};""")
-
-w(f"""\t\t{GRP_APP_APP} /* App */ = {{
-\t\t\tisa = PBXGroup;
-\t\t\tchildren = (
-{app_app_children}
-\t\t\t);
-\t\t\tname = App;
-\t\t\tpath = App;
-\t\t\tsourceTree = "<group>";
-\t\t}};""")
-
-w(f"""\t\t{GRP_APP_VIEWS} /* Views */ = {{
-\t\t\tisa = PBXGroup;
-\t\t\tchildren = (
-{app_view_children}
-\t\t\t);
-\t\t\tname = Views;
-\t\t\tpath = Views;
-\t\t\tsourceTree = "<group>";
-\t\t}};""")
-
-# KeyboardExtension group
-kb_children = "\n".join(f"\t\t\t\t{fref(p)} /* {last_component(p)} */," for p in KB_SOURCES)
-w(f"""\t\t{GRP_KB} /* KeyboardExtension */ = {{
-\t\t\tisa = PBXGroup;
-\t\t\tchildren = (
-{kb_children}
-\t\t\t\t{FREF_KB_PLIST} /* Info.plist */,
-\t\t\t);
-\t\t\tname = KeyboardExtension;
-\t\t\tpath = KeyboardExtension;
-\t\t\tsourceTree = "<group>";
-\t\t}};""")
-
-# Shared group
-shared_children = "\n".join(f"\t\t\t\t{fref(p)} /* {last_component(p)} */," for p in SHARED_SOURCES)
-w(f"""\t\t{GRP_SHARED} /* Shared */ = {{
-\t\t\tisa = PBXGroup;
-\t\t\tchildren = (
-{shared_children}
-\t\t\t);
-\t\t\tname = Shared;
-\t\t\tpath = Shared;
-\t\t\tsourceTree = "<group>";
-\t\t}};""")
-
-# Entitlements group
-w(f"""\t\t{GRP_ENTITLE} /* Entitlements */ = {{
-\t\t\tisa = PBXGroup;
-\t\t\tchildren = (
-\t\t\t\t{FREF_APP_ENTITLE} /* VoiceKeyboard.entitlements */,
-\t\t\t\t{FREF_KB_ENTITLE} /* KeyboardExtension.entitlements */,
-\t\t\t);
-\t\t\tname = Entitlements;
-\t\t\tpath = Entitlements;
-\t\t\tsourceTree = "<group>";
-\t\t}};""")
-
-end_section("PBXGroup")
-
-# ── PBXNativeTarget ────────────────────────────────────────────────────────────
-section("PBXNativeTarget")
-
-w(f"""\t\t{APP_TGT} /* {PRODUCT_NAME} */ = {{
-\t\t\tisa = PBXNativeTarget;
-\t\t\tbuildConfigurationList = {APP_CFG_LIST} /* Build configuration list for PBXNativeTarget "{PRODUCT_NAME}" */;
-\t\t\tbuildPhases = (
-\t\t\t\t{APP_SOURCES_P} /* Sources */,
-\t\t\t\t{APP_RES_P} /* Resources */,
-\t\t\t\t{APP_FWK_P} /* Frameworks */,
-\t\t\t\t{APP_COPY_P} /* Embed Foundation Extensions */,
-\t\t\t);
-\t\t\tbuildRules = (
-\t\t\t);
-\t\t\tdependencies = (
-\t\t\t\t{DEP_ITEM} /* PBXTargetDependency */,
-\t\t\t);
-\t\t\tname = {PRODUCT_NAME};
-\t\t\tproductName = {PRODUCT_NAME};
-\t\t\tproductReference = {APP_PRODUCT} /* {PRODUCT_NAME}.app */;
+\t\t\tproductName = VoiceKeyboard;
+\t\t\tproductReference = {APP_PROD} /* VoiceKeyboard.app */;
 \t\t\tproductType = "com.apple.product-type.application";
-\t\t}};""")
-
-w(f"""\t\t{KB_TGT} /* {KB_NAME} */ = {{
+\t\t""")
+add("PBXNativeTarget",KB_TGT,"KeyboardExtension",f"""
 \t\t\tisa = PBXNativeTarget;
-\t\t\tbuildConfigurationList = {KB_CFG_LIST} /* Build configuration list for PBXNativeTarget "{KB_NAME}" */;
-\t\t\tbuildPhases = (
-\t\t\t\t{KB_SOURCES_P} /* Sources */,
-\t\t\t\t{KB_RES_P} /* Resources */,
-\t\t\t\t{KB_FWK_P} /* Frameworks */,
-\t\t\t);
-\t\t\tbuildRules = (
-\t\t\t);
-\t\t\tdependencies = (
-\t\t\t);
-\t\t\tname = {KB_NAME};
-\t\t\tproductName = {KB_NAME};
-\t\t\tproductReference = {KB_PRODUCT} /* {KB_NAME}.appex */;
+\t\t\tbuildConfigurationList = {KB_CFGLIST} /* Build configuration list for PBXNativeTarget "KeyboardExtension" */;
+\t\t\tbuildPhases = ({KB_SRC} /* Sources */, {KB_RES} /* Resources */, {KB_FWK} /* Frameworks */, );
+\t\t\tbuildRules = ();
+\t\t\tdependencies = ();
+\t\t\tname = KeyboardExtension;
+\t\t\tproductName = KeyboardExtension;
+\t\t\tproductReference = {KB_PROD} /* KeyboardExtension.appex */;
 \t\t\tproductType = "com.apple.product-type.app-extension";
-\t\t}};""")
+\t\t""")
 
-end_section("PBXNativeTarget")
-
-# ── PBXProject ─────────────────────────────────────────────────────────────────
-section("PBXProject")
-w(f"""\t\t{PROJ} /* Project object */ = {{
+# Project object
+add("PBXProject",PROJ,"Project object",f"""
 \t\t\tisa = PBXProject;
 \t\t\tattributes = {{
 \t\t\t\tBuildIndependentTargetsInParallel = 1;
-\t\t\t\tLastUpgradeCheck = {LAST_UPGRADE};
+\t\t\t\tLastUpgradeCheck = 1500;
 \t\t\t\tTargetAttributes = {{
-\t\t\t\t\t{APP_TGT} = {{
-\t\t\t\t\t\tCreatedOnToolsVersion = 15.0;
-\t\t\t\t\t}};
-\t\t\t\t\t{KB_TGT} = {{
-\t\t\t\t\t\tCreatedOnToolsVersion = 15.0;
-\t\t\t\t\t\tSystemCapabilities = {{
-\t\t\t\t\t\t\tcom.apple.ApplicationGroups.iOS = {{
-\t\t\t\t\t\t\t\tenabled = 1;
-\t\t\t\t\t\t\t}};
-\t\t\t\t\t\t}};
-\t\t\t\t\t}};
+\t\t\t\t\t{APP_TGT} = {{ CreatedOnToolsVersion = 15.0; }};
+\t\t\t\t\t{KB_TGT} = {{ CreatedOnToolsVersion = 15.0; }};
 \t\t\t\t}};
 \t\t\t}};
-\t\t\tbuildConfigurationList = {PROJ_CFG_LIST} /* Build configuration list for PBXProject "{PRODUCT_NAME}" */;
-\t\t\tcompatibilityVersion = "{XCODE_COMPAT}";
+\t\t\tbuildConfigurationList = {PROJ_CFGLIST} /* Build configuration list for PBXProject "VoiceKeyboard" */;
+\t\t\tcompatibilityVersion = "Xcode 14.0";
 \t\t\tdevelopmentRegion = en;
 \t\t\thasScannedForEncodings = 0;
-\t\t\tknownRegions = (
-\t\t\t\ten,
-\t\t\t\tBase,
-\t\t\t);
+\t\t\tknownRegions = (en, Base, );
 \t\t\tmainGroup = {MAIN_GRP};
 \t\t\tproductRefGroup = {PRODUCTS_GRP} /* Products */;
 \t\t\tprojectDirPath = "";
 \t\t\tprojectRoot = "";
-\t\t\ttargets = (
-\t\t\t\t{APP_TGT} /* {PRODUCT_NAME} */,
-\t\t\t\t{KB_TGT} /* {KB_NAME} */,
-\t\t\t);
-\t\t}};""")
-end_section("PBXProject")
+\t\t\ttargets = ({APP_TGT} /* VoiceKeyboard */, {KB_TGT} /* KeyboardExtension */, );
+\t\t""")
 
-# ── PBXResourcesBuildPhase ─────────────────────────────────────────────────────
-section("PBXResourcesBuildPhase")
+# Build configurations
+add("XCBuildConfiguration",PROJ_CFG_DBG,"Debug",cfg_body(BASE_DBG,"Debug"))
+add("XCBuildConfiguration",PROJ_CFG_REL,"Release",cfg_body(BASE_REL,"Release"))
+add("XCBuildConfiguration",APP_CFG_DBG,"Debug",cfg_body(merge(BASE_DBG,COMMON,APP_EXTRA),"Debug"))
+add("XCBuildConfiguration",APP_CFG_REL,"Release",cfg_body(merge(BASE_REL,COMMON,APP_EXTRA),"Release"))
+add("XCBuildConfiguration",KB_CFG_DBG,"Debug",cfg_body(merge(BASE_DBG,COMMON,KB_EXTRA),"Debug"))
+add("XCBuildConfiguration",KB_CFG_REL,"Release",cfg_body(merge(BASE_REL,COMMON,KB_EXTRA),"Release"))
 
-# App has no explicit resources (Info.plist is generated via build settings)
-w(f"""\t\t{APP_RES_P} /* Resources */ = {{
-\t\t\tisa = PBXResourcesBuildPhase;
-\t\t\tbuildActionMask = 2147483647;
-\t\t\tfiles = (
-\t\t\t);
-\t\t\trunOnlyForDeploymentPostprocessing = 0;
-\t\t}};""")
+# Config lists
+add("XCConfigurationList",PROJ_CFGLIST,'Build configuration list for PBXProject "VoiceKeyboard"',
+    f' isa = XCConfigurationList; buildConfigurations = ({PROJ_CFG_DBG} /* Debug */, {PROJ_CFG_REL} /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; ')
+add("XCConfigurationList",APP_CFGLIST,'Build configuration list for PBXNativeTarget "VoiceKeyboard"',
+    f' isa = XCConfigurationList; buildConfigurations = ({APP_CFG_DBG} /* Debug */, {APP_CFG_REL} /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; ')
+add("XCConfigurationList",KB_CFGLIST,'Build configuration list for PBXNativeTarget "KeyboardExtension"',
+    f' isa = XCConfigurationList; buildConfigurations = ({KB_CFG_DBG} /* Debug */, {KB_CFG_REL} /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; ')
 
-# Keyboard extension has Info.plist as a resource
-w(f"""\t\t{KB_RES_P} /* Resources */ = {{
-\t\t\tisa = PBXResourcesBuildPhase;
-\t\t\tbuildActionMask = 2147483647;
-\t\t\tfiles = (
-\t\t\t\t{U('bfile.kb.plist')} /* Info.plist in Resources */,
-\t\t\t);
-\t\t\trunOnlyForDeploymentPostprocessing = 0;
-\t\t}};""")
+# ── Render ─────────────────────────────────────────────────────────────────
+out=["// !$*UTF8*$!","{","\tarchiveVersion = 1;","\tclasses = {","\t};",
+     "\tobjectVersion = 56;","\tobjects = {",""]
+for sec in sorted(sections):
+    out.append(f"/* Begin {sec} section */")
+    for uid,comment,body in sorted(sections[sec],key=lambda x:x[0]):
+        out.append(f"\t\t{uid} /* {comment} */ = {{{body}}};")
+    out.append(f"/* End {sec} section */\n")
+out+=["\t};",f"\trootObject = {PROJ} /* Project object */;","}"]
 
-end_section("PBXResourcesBuildPhase")
-
-# ── PBXSourcesBuildPhase ───────────────────────────────────────────────────────
-section("PBXSourcesBuildPhase")
-
-app_build_files = "\n".join(
-    f"\t\t\t\t{bfile_app(p)} /* {last_component(p)} in Sources */,"
-    for p in APP_SOURCES + SHARED_SOURCES
-)
-w(f"""\t\t{APP_SOURCES_P} /* Sources */ = {{
-\t\t\tisa = PBXSourcesBuildPhase;
-\t\t\tbuildActionMask = 2147483647;
-\t\t\tfiles = (
-{app_build_files}
-\t\t\t);
-\t\t\trunOnlyForDeploymentPostprocessing = 0;
-\t\t}};""")
-
-kb_build_files = "\n".join(
-    f"\t\t\t\t{bfile_kb(p)} /* {last_component(p)} in Sources */,"
-    for p in KB_SOURCES + SHARED_SOURCES
-)
-w(f"""\t\t{KB_SOURCES_P} /* Sources */ = {{
-\t\t\tisa = PBXSourcesBuildPhase;
-\t\t\tbuildActionMask = 2147483647;
-\t\t\tfiles = (
-{kb_build_files}
-\t\t\t);
-\t\t\trunOnlyForDeploymentPostprocessing = 0;
-\t\t}};""")
-
-end_section("PBXSourcesBuildPhase")
-
-# ── PBXTargetDependency ────────────────────────────────────────────────────────
-section("PBXTargetDependency")
-w(f"""\t\t{DEP_ITEM} /* PBXTargetDependency */ = {{
-\t\t\tisa = PBXTargetDependency;
-\t\t\ttarget = {KB_TGT} /* {KB_NAME} */;
-\t\t\ttargetProxy = {PROXY_ITEM} /* PBXContainerItemProxy */;
-\t\t}};""")
-end_section("PBXTargetDependency")
-
-# ── XCBuildConfiguration ───────────────────────────────────────────────────────
-section("XCBuildConfiguration")
-
-# Project-level base settings (shared by all targets via inheritance)
-PROJ_BASE = f"""
-\t\t\t\tALWAYS_SEARCH_USER_PATHS = NO;
-\t\t\t\tCLANG_ANALYZER_NONNULL = YES;
-\t\t\t\tCLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
-\t\t\t\tCLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
-\t\t\t\tCLANG_ENABLE_MODULES = YES;
-\t\t\t\tCLANG_ENABLE_OBJC_ARC = YES;
-\t\t\t\tCLANG_ENABLE_OBJC_WEAK = YES;
-\t\t\t\tCLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
-\t\t\t\tCLANG_WARN_BOOL_CONVERSION = YES;
-\t\t\t\tCLANG_WARN_COMMA = YES;
-\t\t\t\tCLANG_WARN_CONSTANT_CONVERSION = YES;
-\t\t\t\tCLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
-\t\t\t\tCLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
-\t\t\t\tCLANG_WARN_DOCUMENTATION_COMMENTS = YES;
-\t\t\t\tCLANG_WARN_EMPTY_BODY = YES;
-\t\t\t\tCLANG_WARN_ENUM_CONVERSION = YES;
-\t\t\t\tCLANG_WARN_INFINITE_RECURSION = YES;
-\t\t\t\tCLANG_WARN_INT_CONVERSION = YES;
-\t\t\t\tCLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
-\t\t\t\tCLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
-\t\t\t\tCLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
-\t\t\t\tCLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
-\t\t\t\tCLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
-\t\t\t\tCLANG_WARN_STRICT_PROTOTYPES = YES;
-\t\t\t\tCLANG_WARN_SUSPICIOUS_MOVE = YES;
-\t\t\t\tCLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
-\t\t\t\tCLANG_WARN_UNREACHABLE_CODE = YES;
-\t\t\t\tCLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
-\t\t\t\tCOPY_PHASE_STRIP = NO;
-\t\t\t\tENABLE_STRICT_OBJC_MSGSEND = YES;
-\t\t\t\tGCC_C_LANGUAGE_STANDARD = gnu17;
-\t\t\t\tGCC_NO_COMMON_BLOCKS = YES;
-\t\t\t\tGCC_WARN_64_TO_32_BIT_CONVERSION = YES;
-\t\t\t\tGCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
-\t\t\t\tGCC_WARN_UNDECLARED_SELECTOR = YES;
-\t\t\t\tGCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
-\t\t\t\tGCC_WARN_UNUSED_FUNCTION = YES;
-\t\t\t\tGCC_WARN_UNUSED_VARIABLE = YES;
-\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = {DEPLOY_TARGET};
-\t\t\t\tMTL_FAST_MATH = YES;
-\t\t\t\tSDKROOT = iphoneos;
-\t\t\t\tSWIFT_VERSION = {SWIFT_VERSION};"""
-
-w(f"""\t\t{PROJ_DBG} /* Debug */ = {{
-\t\t\tisa = XCBuildConfiguration;
-\t\t\tbuildSettings = {{{PROJ_BASE}
-\t\t\t\tDEBUG_INFORMATION_FORMAT = dwarf;
-\t\t\t\tENABLE_TESTABILITY = YES;
-\t\t\t\tGCC_DYNAMIC_NO_PIC = NO;
-\t\t\t\tGCC_OPTIMIZATION_LEVEL = 0;
-\t\t\t\tGCC_PREPROCESSOR_DEFINITIONS = (
-\t\t\t\t\t"DEBUG=1",
-\t\t\t\t\t"$(inherited)",
-\t\t\t\t);
-\t\t\t\tMTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
-\t\t\t\tONLY_ACTIVE_ARCH = YES;
-\t\t\t\tSWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
-\t\t\t\tSWIFT_OPTIMIZATION_LEVEL = "-Onone";
-\t\t\t}};
-\t\t\tname = Debug;
-\t\t}};""")
-
-w(f"""\t\t{PROJ_REL} /* Release */ = {{
-\t\t\tisa = XCBuildConfiguration;
-\t\t\tbuildSettings = {{{PROJ_BASE}
-\t\t\t\tDEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-\t\t\t\tENABLE_NS_ASSERTIONS = NO;
-\t\t\t\tMTL_ENABLE_DEBUG_INFO = NO;
-\t\t\t\tSWIFT_COMPILATION_MODE = wholemodule;
-\t\t\t\tSWIFT_OPTIMIZATION_LEVEL = "-O";
-\t\t\t\tVALIDATE_PRODUCT = YES;
-\t\t\t}};
-\t\t\tname = Release;
-\t\t}};""")
-
-# App target configs
-APP_BASE = f"""
-\t\t\t\tCODE_SIGN_STYLE = Automatic;
-\t\t\t\tCODE_SIGN_ENTITLEMENTS = Entitlements/VoiceKeyboard.entitlements;
-\t\t\t\tCURRENT_PROJECT_VERSION = 1;
-\t\t\t\tGENERATE_INFOPLIST_FILE = YES;
-\t\t\t\tINFOPLIST_KEY_NSMicrophoneUsageDescription = "AI Voice Keyboard uses the microphone to capture your voice for dictation.";
-\t\t\t\tINFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "AI Voice Keyboard uses speech recognition to convert your voice to text.";
-\t\t\t\tINFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-\t\t\t\tINFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-\t\t\t\tINFOPLIST_KEY_UILaunchScreen_Generation = YES;
-\t\t\t\tINFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = {DEPLOY_TARGET};
-\t\t\t\tMARKETING_VERSION = 1.0;
-\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = {BUNDLE_ID_APP};
-\t\t\t\tPRODUCT_NAME = "$(TARGET_NAME)";
-\t\t\t\tSDKROOT = iphoneos;
-\t\t\t\tSUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-\t\t\t\tSWIFT_EMIT_LOC_STRINGS = YES;
-\t\t\t\tSWIFT_VERSION = {SWIFT_VERSION};
-\t\t\t\tTARGETED_DEVICE_FAMILY = 1;"""
-
-w(f"""\t\t{APP_DBG} /* Debug */ = {{
-\t\t\tisa = XCBuildConfiguration;
-\t\t\tbuildSettings = {{{APP_BASE}
-\t\t\t}};
-\t\t\tname = Debug;
-\t\t}};""")
-
-w(f"""\t\t{APP_REL} /* Release */ = {{
-\t\t\tisa = XCBuildConfiguration;
-\t\t\tbuildSettings = {{{APP_BASE}
-\t\t\t}};
-\t\t\tname = Release;
-\t\t}};""")
-
-# Keyboard extension configs
-KB_BASE = f"""
-\t\t\t\tCODE_SIGN_STYLE = Automatic;
-\t\t\t\tCODE_SIGN_ENTITLEMENTS = Entitlements/KeyboardExtension.entitlements;
-\t\t\t\tCURRENT_PROJECT_VERSION = 1;
-\t\t\t\tINFOPLIST_FILE = KeyboardExtension/Info.plist;
-\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = {DEPLOY_TARGET};
-\t\t\t\tMARKETING_VERSION = 1.0;
-\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = {BUNDLE_ID_KB};
-\t\t\t\tPRODUCT_NAME = "$(TARGET_NAME)";
-\t\t\t\tSDKROOT = iphoneos;
-\t\t\t\tSKIP_INSTALL = YES;
-\t\t\t\tSUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-\t\t\t\tSWIFT_EMIT_LOC_STRINGS = YES;
-\t\t\t\tSWIFT_VERSION = {SWIFT_VERSION};
-\t\t\t\tTARGETED_DEVICE_FAMILY = 1;"""
-
-w(f"""\t\t{KB_DBG} /* Debug */ = {{
-\t\t\tisa = XCBuildConfiguration;
-\t\t\tbuildSettings = {{{KB_BASE}
-\t\t\t}};
-\t\t\tname = Debug;
-\t\t}};""")
-
-w(f"""\t\t{KB_REL} /* Release */ = {{
-\t\t\tisa = XCBuildConfiguration;
-\t\t\tbuildSettings = {{{KB_BASE}
-\t\t\t}};
-\t\t\tname = Release;
-\t\t}};""")
-
-end_section("XCBuildConfiguration")
-
-# ── XCConfigurationList ────────────────────────────────────────────────────────
-section("XCConfigurationList")
-
-w(f"""\t\t{PROJ_CFG_LIST} /* Build configuration list for PBXProject "{PRODUCT_NAME}" */ = {{
-\t\t\tisa = XCConfigurationList;
-\t\t\tbuildConfigurations = (
-\t\t\t\t{PROJ_DBG} /* Debug */,
-\t\t\t\t{PROJ_REL} /* Release */,
-\t\t\t);
-\t\t\tdefaultConfigurationIsVisible = 0;
-\t\t\tdefaultConfigurationName = Release;
-\t\t}};""")
-
-w(f"""\t\t{APP_CFG_LIST} /* Build configuration list for PBXNativeTarget "{PRODUCT_NAME}" */ = {{
-\t\t\tisa = XCConfigurationList;
-\t\t\tbuildConfigurations = (
-\t\t\t\t{APP_DBG} /* Debug */,
-\t\t\t\t{APP_REL} /* Release */,
-\t\t\t);
-\t\t\tdefaultConfigurationIsVisible = 0;
-\t\t\tdefaultConfigurationName = Release;
-\t\t}};""")
-
-w(f"""\t\t{KB_CFG_LIST} /* Build configuration list for PBXNativeTarget "{KB_NAME}" */ = {{
-\t\t\tisa = XCConfigurationList;
-\t\t\tbuildConfigurations = (
-\t\t\t\t{KB_DBG} /* Debug */,
-\t\t\t\t{KB_REL} /* Release */,
-\t\t\t);
-\t\t\tdefaultConfigurationIsVisible = 0;
-\t\t\tdefaultConfigurationName = Release;
-\t\t}};""")
-
-end_section("XCConfigurationList")
-
-# ── Close objects and root ─────────────────────────────────────────────────────
-w("\t};")
-w(f"\trootObject = {PROJ} /* Project object */;")
-w("}")
-
-# ── Write output ───────────────────────────────────────────────────────────────
-out_dir = ROOT / "VoiceKeyboard.xcodeproj"
-out_dir.mkdir(exist_ok=True)
-out_path = out_dir / "project.pbxproj"
-
-content = "\n".join(lines)
-out_path.write_text(content, encoding="utf-8")
-print(f"✅  Wrote {out_path}")
-print(f"    {len(lines)} lines, {len(content)} bytes")
-
-# Also write xcworkspace so Xcode opens cleanly
-ws_dir = ROOT / "VoiceKeyboard.xcodeproj" / "project.xcworkspace"
-ws_dir.mkdir(exist_ok=True)
-ws_data = """<?xml version="1.0" encoding="UTF-8"?>
-<Workspace version = "1.0">
-   <FileRef location = "self:">
-   </FileRef>
-</Workspace>
-"""
-(ws_dir / "contents.xcworkspacedata").write_text(ws_data)
-print(f"✅  Wrote xcworkspace")
+dest=ROOT/"VoiceKeyboard.xcodeproj"
+dest.mkdir(exist_ok=True)
+(dest/"project.pbxproj").write_text("\n".join(out),encoding="utf-8")
+print(f"✅  {dest}/project.pbxproj")
+print(f"    Bundle IDs: {APP_ID}  /  {KB_ID}")
+print(f"    Targets:    {APP_TGT}  {KB_TGT}")
