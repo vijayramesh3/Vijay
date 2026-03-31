@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSExtension</key>
+    <dict>
+        <key>NSExtensionPointIdentifier</key>
+        <string>com.apple.keyboard-service</string>
+        <!-- $(PRODUCT_MODULE_NAME) resolves to "KeyboardExtension" at build time -->
+        <key>NSExtensionPrincipalClass</key>
+        <string>$(PRODUCT_MODULE_NAME).KeyboardViewController</string>
+        <key>NSExtensionAttributes</key>
+        <dict>
+            <key>IsASCIICapable</key>
+            <false/>
+            <key>PrefersRightToLeft</key>
+            <false/>
+            <key>PrimaryLanguage</key>
+            <string>en-US</string>
+            <!-- RequestsOpenAccess = YES enables microphone + network in the extension -->
+            <key>RequestsOpenAccess</key>
+            <true/>
+        </dict>
+    </dict>
+
+    <key>NSMicrophoneUsageDescription</key>
+    <string>AI Voice Keyboard needs the microphone to capture your voice for dictation.</string>
+
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>AI Voice Keyboard needs speech recognition to transcribe your voice to text.</string>
+</dict>
+</plist>
