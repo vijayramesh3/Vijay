@@ -4,8 +4,10 @@ import AVFoundation
 
 struct HomeView: View {
 
-    // Live permission states
-    @State private var micStatus: AVAudioSession.RecordPermission = .undetermined
+    // Live permission states — use a simple string so we aren't storing
+    // platform-version-specific types in @State.
+    @State private var micStatusLabel  = ""
+    @State private var micStatusColor  = Color.orange
     @State private var speechStatus: SFSpeechRecognizerAuthorizationStatus = .notDetermined
     @State private var keyboardEnabled = false
 
@@ -58,7 +60,7 @@ struct HomeView: View {
                 title: "Microphone",
                 status: micStatusLabel,
                 statusColor: micStatusColor,
-                action: micStatus == .denied ? openSettings : nil,
+                action: micStatusColor == .red ? openSettings : nil,
                 actionLabel: "Fix"
             )
 
@@ -113,34 +115,33 @@ struct HomeView: View {
     // MARK: - Helpers
 
     func refreshStatus() {
-        micStatus     = AVAudioSession.sharedInstance().recordPermission
-        speechStatus  = SFSpeechRecognizer.authorizationStatus()
+        // Mic — iOS 17 uses AVAudioApplication, older OS uses AVAudioSession.
+        if #available(iOS 17.0, *) {
+            switch AVAudioApplication.shared.recordPermission {
+            case .granted:
+                micStatusLabel = "Granted ✓"; micStatusColor = .green
+            case .denied:
+                micStatusLabel = "Denied";    micStatusColor = .red
+            default:
+                micStatusLabel = "Not requested"; micStatusColor = .orange
+            }
+        } else {
+            switch AVAudioSession.sharedInstance().recordPermission {
+            case .granted:
+                micStatusLabel = "Granted ✓"; micStatusColor = .green
+            case .denied:
+                micStatusLabel = "Denied";    micStatusColor = .red
+            default:
+                micStatusLabel = "Not requested"; micStatusColor = .orange
+            }
+        }
 
-        // Detect if our keyboard extension is enabled by checking available input modes.
-        // Note: there's no direct API to check — this heuristic uses UITextInputMode.
-        let modes = UITextInputMode.activeInputModes
-        keyboardEnabled = modes.contains {
-            $0.primaryLanguage?.contains("AI") == true
-                || $0.primaryLanguage?.contains("voice") == true
-        }
-        // Fallback: show "Check Settings" if we can't determine.
-        // In practice the user has to verify manually.
-    }
+        speechStatus = SFSpeechRecognizer.authorizationStatus()
 
-    var micStatusLabel: String {
-        switch micStatus {
-        case .granted:       return "Granted ✓"
-        case .denied:        return "Denied"
-        case .undetermined:  return "Not requested"
-        @unknown default:    return "Unknown"
-        }
-    }
-    var micStatusColor: Color {
-        switch micStatus {
-        case .granted: return .green
-        case .denied:  return .red
-        default:       return .orange
-        }
+        // There's no public API to check if a specific keyboard is enabled.
+        // The best heuristic is checking UITextInputMode, but extension bundle IDs
+        // aren't exposed. We show "Check Settings" and let the user confirm.
+        keyboardEnabled = false // always prompt user to verify manually
     }
 
     var speechStatusLabel: String {

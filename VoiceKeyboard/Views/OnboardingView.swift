@@ -58,7 +58,9 @@ private struct WelcomePage: View {
 
 private struct MicPermissionPage: View {
     let onNext: () -> Void
-    @State private var status: AVAudioSession.RecordPermission = AVAudioSession.sharedInstance().recordPermission
+    /// We read the current status on init; `currentMicPermission()` avoids
+    /// calling a method directly in the @State default-value position.
+    @State private var status: MicPermStatus = currentMicPermStatus()
 
     var body: some View {
         OnboardingPageLayout(
@@ -83,16 +85,26 @@ private struct MicPermissionPage: View {
         switch status {
         case .undetermined: return "Allow Microphone"
         case .granted:      return "Continue ✓"
-        default:            return "Denied — Open Settings"
+        case .denied:       return "Denied — Open Settings"
         }
     }
 
     func requestPermission() {
         if status == .granted { onNext(); return }
-        AVAudioSession.sharedInstance().requestRecordPermission { granted in
-            DispatchQueue.main.async {
-                status = granted ? .granted : .denied
-                if granted { onNext() }
+        // iOS 17+: use AVAudioApplication; fall back to AVAudioSession on older OS.
+        if #available(iOS 17.0, *) {
+            AVAudioApplication.requestRecordPermission { granted in
+                DispatchQueue.main.async {
+                    status = granted ? .granted : .denied
+                    if granted { onNext() }
+                }
+            }
+        } else {
+            AVAudioSession.sharedInstance().requestRecordPermission { granted in
+                DispatchQueue.main.async {
+                    status = granted ? .granted : .denied
+                    if granted { onNext() }
+                }
             }
         }
     }
@@ -100,6 +112,25 @@ private struct MicPermissionPage: View {
     func openSettings() {
         if let url = URL(string: UIApplication.openSettingsURLString) {
             UIApplication.shared.open(url)
+        }
+    }
+}
+
+/// Simple 3-case enum so we don't store AVAudioSession.RecordPermission in @State.
+private enum MicPermStatus { case undetermined, granted, denied }
+
+private func currentMicPermStatus() -> MicPermStatus {
+    if #available(iOS 17.0, *) {
+        switch AVAudioApplication.shared.recordPermission {
+        case .granted:       return .granted
+        case .denied:        return .denied
+        default:             return .undetermined
+        }
+    } else {
+        switch AVAudioSession.sharedInstance().recordPermission {
+        case .granted:       return .granted
+        case .denied:        return .denied
+        default:             return .undetermined
         }
     }
 }

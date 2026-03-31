@@ -80,39 +80,46 @@ final class AppleSpeechEngine: TranscriptionEngine {
         }
         recognitionRequest = request
 
-        // Start recognition task
+        // Start recognition task.
+        // The completion handler fires on an arbitrary thread; we hop back to
+        // MainActor immediately so all @MainActor-isolated state is safe.
         recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            guard let self else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
 
-            if let result {
-                let text = result.bestTranscription.formattedString
-                self.lastTranscript = text
-                self.onPartialTranscript?(text)
-                self.resetSilenceTimer()
+                if let result {
+                    let text = result.bestTranscription.formattedString
+                    self.lastTranscript = text
+                    self.onPartialTranscript?(text)
+                    self.resetSilenceTimer()
 
-                if result.isFinal {
-                    self.finalContinuation?.resume(returning: text)
-                    self.finalContinuation = nil
+                    if result.isFinal {
+                        self.finalContinuation?.resume(returning: text)
+                        self.finalContinuation = nil
+                    }
                 }
-            }
 
-            if let error {
-                let ns = error as NSError
-                // Code 301 = kLSApplicationNotFoundErr / user-cancelled — safe to ignore.
-                if ns.code != 301 {
-                    self.finalContinuation?.resume(throwing:
-                        TranscriptionError.recognitionFailed(error))
-                    self.finalContinuation = nil
+                if let error {
+                    let ns = error as NSError
+                    // Code 301 = kLSApplicationNotFoundErr / user-cancelled — safe to ignore.
+                    if ns.code != 301 {
+                        self.finalContinuation?.resume(throwing:
+                            TranscriptionError.recognitionFailed(error))
+                        self.finalContinuation = nil
+                    }
+                    self.cleanupSession()
                 }
-                self.cleanupSession()
             }
         }
 
-        // Tap the audio input node
+        // Tap the audio input node.
+        // The tap callback fires on a real-time audio thread; we capture a local
+        // reference to the request so we never touch @MainActor state on that thread.
         let inputNode = audioEngine.inputNode
         let format    = inputNode.outputFormat(forBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            self?.recognitionRequest?.append(buffer)
+        let capturedRequest = request   // nonisolated local copy — safe from audio thread
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            capturedRequest.append(buffer)
         }
 
         audioEngine.prepare()

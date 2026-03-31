@@ -92,8 +92,9 @@ final class WhisperAPIEngine: TranscriptionEngine {
     func cancel() {
         if audioEngine.isRunning {
             audioEngine.stop()
-            audioEngine.inputNode.removeTap(onBus: 0)
         }
+        // removeTap is safe to call even when no tap is installed on bus 0
+        audioEngine.inputNode.removeTap(onBus: 0)
         audioFile = nil
         if let url = audioFileURL {
             try? FileManager.default.removeItem(at: url)
